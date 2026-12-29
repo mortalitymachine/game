@@ -5,7 +5,8 @@ A browser-based psychological thriller with a narrative decision engine and an i
 ## Current experience
 
 - First-person WebGL exploration powered by Three.js.
-- WASD movement, mouse look, sprint and contextual interaction.
+- Desktop: WASD movement, pointer-locked mouse look, Shift sprint and E interaction.
+- Mobile/tablet: floating left analog joystick, right-side drag-to-look region, hold-to-run and contextual interact button; controls support simultaneous two-finger movement and camera look.
 - Seven chapter-specific procedural environment layouts.
 - Interactive decision terminals connected to the existing moral-choice engine.
 - Evidence stations, recurring character interactions and a small environmental relay puzzle.
@@ -48,7 +49,7 @@ Vite prints the local development URL, normally `http://localhost:5173`.
 
 ### Mobile / touch
 
-Use the on-screen movement pad. Drag across the 3D view to look around, then tap **INTERACT** when an object is highlighted.
+Use the floating joystick at the lower-left to move. Drag in the open right side of the game view to look around. Hold **RUN** to sprint, and tap the circular **E / INTERACT** button when an object is highlighted. You can move and look simultaneously with two fingers. The game adjusts its default graphics preset for touch devices and adapts the scene to portrait and landscape orientations.
 
 ## Production build
 
@@ -99,8 +100,23 @@ Press `Ctrl + Shift + D` during the narrative console to toggle the local develo
 
 ## Troubleshooting
 
-- If pointer lock is unavailable, click the 3D canvas or use the touch controls.
+- On desktop, click the game view to capture the mouse; press `Esc` to release it. On touch devices, use the on-screen joystick and right-side look area—pointer lock is not requested.
+- If the mobile controls are not visible, check that the browser is reporting touch input and reload the game after switching browser/device mode.
 - If the 3D canvas is blank, enable browser hardware acceleration and confirm WebGL is available.
 - If no sound plays, click **ENTER THE EXPERIMENT** first; browsers restrict audio before a user gesture.
 - If browser privacy settings block IndexedDB, the game falls back to LocalStorage.
 - If a Pages deployment shows a blank page, confirm the output directory is `dist` and inspect the browser console for failed asset requests.
+
+## Latest gameplay UI revision
+
+The in-game presentation now uses a cinematic HUD with chapter and run progress, a contextual objective card, animated interaction prompts, animated decision options, responsive touch actions and smoother first-person movement/camera easing. The mobile action cluster displays the nearby interactable name and highlights the action button when interaction is available.
+
+Before deployment, install dependencies and verify the production build:
+
+```bash
+npm install
+npm run build
+npm run preview
+```
+
+Check the game on desktop with mouse/keyboard and on a real phone in both portrait and landscape. The npm registry was unreachable during the previous build attempt, so this revision's full production build has not been verified here.

@@ -7,7 +7,7 @@ import type { DecisionOption, GameState, IntelDocument } from '../types/game';
 import { chapters } from '../data/chapters';
 import { endings } from '../data/endings';
 import { characterById } from '../data/characters';
-import { currentChapter, currentScene } from '../engine/gameEngine';
+import { chapterProgress, currentChapter, currentScene } from '../engine/gameEngine';
 import { ImmersiveAudio } from './immersiveAudio';
 
 type InteractionKind = 'terminal' | 'evidence' | 'character' | 'relay' | 'exit';
@@ -46,6 +46,7 @@ export default function GameWorld({ game, onDecision, onInspect, onAskCharacter,
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const playerRef = useRef({ x: 0, y: 1.68, z: 10.2, yaw: 0, pitch: 0, bob: 0, moving: false });
+  const moveVelocityRef = useRef(new THREE.Vector2(0, 0));
   const keysRef = useRef<Record<string, boolean>>({});
   const interactablesRef = useRef<WorldInteractable[]>([]);
   const beaconsRef = useRef<THREE.Mesh[]>([]);
@@ -63,7 +64,7 @@ export default function GameWorld({ game, onDecision, onInspect, onAskCharacter,
   const [relays, setRelays] = useState([false, false, false]);
   const [subtitle, setSubtitle] = useState('MORALIS: Welcome, Administrator. Your presence has been anticipated.');
   const [showSubtitle, setShowSubtitle] = useState(true);
-  const [graphics, setGraphics] = useState<'LOW' | 'MEDIUM' | 'HIGH'>('HIGH');
+  const [graphics, setGraphics] = useState<'LOW' | 'MEDIUM' | 'HIGH'>(() => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches ? 'MEDIUM' : 'HIGH');
   const [fps, setFps] = useState(60);
   const [introPlaying, setIntroPlaying] = useState(true);
   const [interactionMessage, setInteractionMessage] = useState('');
@@ -71,6 +72,10 @@ export default function GameWorld({ game, onDecision, onInspect, onAskCharacter,
   const chapter = currentChapter(game);
   const lastChapterIdRef = useRef(chapter.id);
   const touchLookRef = useRef<{ x: number; y: number; id: number } | null>(null);
+  const joystickRef = useRef({ x: 0, y: 0, pointerId: -1 });
+  const [joystickOffset, setJoystickOffset] = useState({ x: 0, y: 0 });
+  const [sprintHeld, setSprintHeld] = useState(false);
+  const coarsePointer = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
   const ending = endings.find((item) => item.id === game.currentEndingId);
   const basePalette = chapterPalettes[chapter.id] ?? chapterPalettes[0];
   const endingPalette: Record<string, Partial<typeof basePalette>> = {
@@ -89,7 +94,12 @@ export default function GameWorld({ game, onDecision, onInspect, onAskCharacter,
   };
   const palette = { ...basePalette, ...(game.completed && game.currentEndingId ? endingPalette[game.currentEndingId] : {}) };
   const character = characterById[sceneData?.speaker ?? 'aria'];
-  const chapterNumber = String(chapter.id).padStart(2, '0');
+  const chapterNumber = String(chapter.id + 1).padStart(2, '0');
+  const sceneIndex = Math.max(0, chapter.scenes.findIndex((scene) => scene.id === sceneData?.id));
+  const sceneStep = sceneData ? sceneIndex + 1 : chapter.scenes.length;
+  const overallProgress = chapterProgress(game);
+  const chapterProgressValue = chapter.scenes.length ? Math.round((sceneStep / chapter.scenes.length) * 100) : 0;
+  const objectiveTitle = sceneData?.title ?? (game.completed ? 'Experiment concluded' : 'Continue the experiment');
 
   const showPrompt = useCallback((item: WorldInteractable | null) => setNearby((current) => current?.id === item?.id ? current : item), []);
 
@@ -99,6 +109,7 @@ export default function GameWorld({ game, onDecision, onInspect, onAskCharacter,
     if (lastChapterIdRef.current !== chapter.id && !game.completed) {
       lastChapterIdRef.current = chapter.id;
       playerRef.current.x = 0; playerRef.current.y = 1.68; playerRef.current.z = 10.2; playerRef.current.yaw = 0; playerRef.current.pitch = 0;
+      moveVelocityRef.current.set(0, 0);
       introTransitionRef.current = { elapsed: 0, from: new THREE.Vector3(0, 4.9, 16.4) };
       const nextChapter = chapters[chapter.id];
       setSubtitle(`MORALIS: Transfer complete. ${nextChapter.title.toLowerCase()} is now active. Please proceed when you are ready.`);
@@ -112,15 +123,17 @@ export default function GameWorld({ game, onDecision, onInspect, onAskCharacter,
     if (!canvas) return;
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+      const coarse = window.matchMedia('(pointer: coarse)').matches;
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: !coarse, alpha: false, powerPreference: coarse ? 'default' : 'high-performance' });
     } catch {
       setInteractionMessage('WebGL could not be initialized. Enable hardware acceleration or use a WebGL-compatible browser.');
       return;
     }
     rendererRef.current = renderer;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, graphics === 'HIGH' ? 1.7 : graphics === 'MEDIUM' ? 1.25 : 1));
+    const coarseDevice = window.matchMedia('(pointer: coarse)').matches;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarseDevice ? (graphics === 'LOW' ? 0.85 : 1.15) : graphics === 'HIGH' ? 1.7 : graphics === 'MEDIUM' ? 1.25 : 1));
     renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
-    renderer.shadowMap.enabled = graphics !== 'LOW';
+    renderer.shadowMap.enabled = graphics !== 'LOW' && !coarseDevice;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -130,7 +143,8 @@ export default function GameWorld({ game, onDecision, onInspect, onAskCharacter,
     scene.background = new THREE.Color(palette.fog);
     scene.fog = new THREE.FogExp2(palette.fog, chapter.id >= 5 ? 0.027 : 0.019);
     sceneRef.current = scene;
-    const camera = new THREE.PerspectiveCamera(76, canvas.clientWidth / canvas.clientHeight, 0.08, 100);
+    const initialAspect = Math.max(0.1, canvas.clientWidth / Math.max(1, canvas.clientHeight));
+    const camera = new THREE.PerspectiveCamera(coarseDevice ? (initialAspect < 1 ? 90 : 78) : 76, initialAspect, 0.08, 100);
     camera.position.set(playerRef.current.x, playerRef.current.y, playerRef.current.z);
     cameraRef.current = camera;
 
@@ -394,35 +408,56 @@ export default function GameWorld({ game, onDecision, onInspect, onAskCharacter,
     let frameCount = 0; let fpsTime = 0; let nextFootstepAt = 0;
     const resize = () => {
       const width = canvas.clientWidth || window.innerWidth; const height = canvas.clientHeight || window.innerHeight;
-      camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width, height, false);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, graphics === 'HIGH' ? 1.7 : graphics === 'MEDIUM' ? 1.25 : 1));
+      camera.aspect = width / Math.max(1, height);
+      camera.fov = coarseDevice ? (camera.aspect < 1 ? 90 : 78) : 76;
+      camera.updateProjectionMatrix(); renderer.setSize(width, height, false);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarseDevice ? (graphics === 'LOW' ? 0.85 : 1.15) : graphics === 'HIGH' ? 1.7 : graphics === 'MEDIUM' ? 1.25 : 1));
     };
     window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', resize);
+    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    resizeObserver?.observe(canvas);
     const animate = () => {
       rafRef.current = requestAnimationFrame(animate);
       const delta = Math.min(clock.getDelta(), 0.045); const elapsed = clock.elapsedTime;
       const player = playerRef.current;
-      const forward = Number(Boolean(keysRef.current.KeyW || keysRef.current.ArrowUp)) - Number(Boolean(keysRef.current.KeyS || keysRef.current.ArrowDown));
-      const side = Number(Boolean(keysRef.current.KeyD || keysRef.current.ArrowRight)) - Number(Boolean(keysRef.current.KeyA || keysRef.current.ArrowLeft));
-      const moving = Math.abs(forward) + Math.abs(side) > 0;
-      const speed = (keysRef.current.ShiftLeft ? 5.1 : 3.15) * delta;
-      if (introTransitionRef.current) {
-        const sequence = introTransitionRef.current; sequence.elapsed += delta;
-        const t = THREE.MathUtils.clamp(sequence.elapsed / 3.6, 0, 1); const eased = 1 - Math.pow(1 - t, 3);
-        camera.position.lerpVectors(sequence.from, new THREE.Vector3(player.x, player.y, player.z), eased);
-        if (t >= 1) introTransitionRef.current = null;
-      }
+      let forward = Number(Boolean(keysRef.current.KeyW || keysRef.current.ArrowUp)) - Number(Boolean(keysRef.current.KeyS || keysRef.current.ArrowDown)) - joystickRef.current.y;
+      let side = Number(Boolean(keysRef.current.KeyD || keysRef.current.ArrowRight)) - Number(Boolean(keysRef.current.KeyA || keysRef.current.ArrowLeft)) + joystickRef.current.x;
+      const inputLength = Math.hypot(forward, side);
+      if (inputLength > 1) { forward /= inputLength; side /= inputLength; }
+      const sprinting = Boolean(keysRef.current.ShiftLeft || keysRef.current.ShiftRight);
+      const desiredSpeed = sprinting ? 5.1 : 3.15;
+      const targetVelocity = new THREE.Vector2(side * desiredSpeed, forward * desiredSpeed);
+      const velocityBlend = 1 - Math.exp(-delta * (inputLength > 0.06 ? 11 : 9));
+      moveVelocityRef.current.lerp(targetVelocity, velocityBlend);
+      if (inputLength < 0.02 && moveVelocityRef.current.length() < 0.035) moveVelocityRef.current.set(0, 0);
+      const moving = moveVelocityRef.current.length() > 0.12;
       if (moving && !modalRef.current && !introTransitionRef.current) {
         const sin = Math.sin(player.yaw); const cos = Math.cos(player.yaw);
-        const nextX = THREE.MathUtils.clamp(player.x + (side * cos + forward * sin) * speed, -10.6, 10.6);
-        const nextZ = THREE.MathUtils.clamp(player.z + (-forward * cos + side * sin) * speed, -16.6, 16.7);
+        const sideStep = moveVelocityRef.current.x * delta;
+        const forwardStep = moveVelocityRef.current.y * delta;
+        const nextX = THREE.MathUtils.clamp(player.x + (sideStep * cos + forwardStep * sin), -10.6, 10.6);
+        const nextZ = THREE.MathUtils.clamp(player.z + (-forwardStep * cos + sideStep * sin), -16.6, 16.7);
         const blocked = collisionZones.some((zone) => Math.hypot(nextX - zone.x, nextZ - zone.z) < zone.radius);
         if (!blocked) { player.x = nextX; player.z = nextZ; }
-        player.bob += delta * (keysRef.current.ShiftLeft ? 13 : 9);
-        if (elapsed > nextFootstepAt) { ImmersiveAudio.step(Boolean(keysRef.current.ShiftLeft)); nextFootstepAt = elapsed + (keysRef.current.ShiftLeft ? 0.34 : 0.49); }
+        player.bob += delta * (sprinting ? 13 : 9);
+        if (elapsed > nextFootstepAt) { ImmersiveAudio.step(sprinting); nextFootstepAt = elapsed + (sprinting ? 0.34 : 0.49); }
+      } else if (modalRef.current || introTransitionRef.current) {
+        moveVelocityRef.current.multiplyScalar(Math.exp(-delta * 12));
       }
       player.moving = moving;
-      camera.position.set(player.x, player.y + (moving ? Math.sin(player.bob) * 0.035 : 0), player.z);
+      if (introTransitionRef.current) {
+        const sequence = introTransitionRef.current; sequence.elapsed += delta;
+        const t = THREE.MathUtils.clamp(sequence.elapsed / 2.8, 0, 1);
+        const eased = t * t * (3 - 2 * t);
+        camera.position.lerpVectors(sequence.from, new THREE.Vector3(player.x, player.y, player.z), eased);
+        if (t >= 1) introTransitionRef.current = null;
+      } else {
+        const targetY = player.y + (moving ? Math.sin(player.bob) * 0.028 : 0);
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, player.x, 13, delta);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, targetY, 12, delta);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, player.z, 13, delta);
+      }
       camera.rotation.order = 'YXZ'; camera.rotation.y = player.yaw; camera.rotation.x = player.pitch;
       beacons.forEach((beacon, index) => { beacon.rotation.z = elapsed * (index % 2 ? -0.48 : 0.48); const pulse = 0.82 + Math.sin(elapsed * 2.2 + index) * 0.12; beacon.scale.setScalar(pulse); });
       // The central intelligence core moves subtly, giving the final chapter a living focal point.
@@ -443,7 +478,7 @@ export default function GameWorld({ game, onDecision, onInspect, onAskCharacter,
     };
     animate();
     return () => {
-      cancelAnimationFrame(rafRef.current); window.removeEventListener('resize', resize);
+      cancelAnimationFrame(rafRef.current); window.removeEventListener('resize', resize); window.removeEventListener('orientationchange', resize); resizeObserver?.disconnect();
       renderer.dispose(); scene.traverse((object) => {
         if (object instanceof THREE.Mesh) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach((material) => { const map = (material as THREE.MeshStandardMaterial).map; map?.dispose(); material.dispose(); }); }
       });
@@ -456,29 +491,44 @@ export default function GameWorld({ game, onDecision, onInspect, onAskCharacter,
 
   useEffect(() => {
     const keyDown = (event: KeyboardEvent) => {
-      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft'].includes(event.code)) { keysRef.current[event.code] = true; event.preventDefault(); }
-      if (event.code === 'KeyE' && !modal && nearby) { event.preventDefault(); handleInteract(nearby); }
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, select, textarea, [contenteditable="true"]')) return;
+      const movementKey = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(event.code);
+      if (movementKey && !modalRef.current) { keysRef.current[event.code] = true; event.preventDefault(); }
+      if (event.code === 'KeyE' && !modalRef.current && nearby) { event.preventDefault(); handleInteract(nearby); }
       if (event.code === 'Escape') {
         if (document.pointerLockElement) document.exitPointerLock();
         setModal((current) => current === 'pause' ? null : 'pause');
       }
     };
     const keyUp = (event: KeyboardEvent) => { keysRef.current[event.code] = false; };
+    const clearInputs = () => { keysRef.current = {}; joystickRef.current = { x: 0, y: 0, pointerId: -1 }; touchLookRef.current = null; setJoystickOffset({ x: 0, y: 0 }); setSprintHeld(false); };
+    const visibilityChange = () => { if (document.hidden) clearInputs(); };
     const pointerMove = (event: MouseEvent) => {
       if (!pointerLockedRef.current || modalRef.current) return;
       playerRef.current.yaw -= event.movementX * 0.00215;
       playerRef.current.pitch = THREE.MathUtils.clamp(playerRef.current.pitch - event.movementY * 0.00175, -1.18, 1.18);
     };
     const lockChange = () => { pointerLockedRef.current = Boolean(document.pointerLockElement); setLocked(pointerLockedRef.current); };
-    window.addEventListener('keydown', keyDown); window.addEventListener('keyup', keyUp); window.addEventListener('mousemove', pointerMove); document.addEventListener('pointerlockchange', lockChange);
-    return () => { window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('mousemove', pointerMove); document.removeEventListener('pointerlockchange', lockChange); };
+    window.addEventListener('keydown', keyDown); window.addEventListener('keyup', keyUp); window.addEventListener('mousemove', pointerMove); window.addEventListener('blur', clearInputs); document.addEventListener('visibilitychange', visibilityChange); document.addEventListener('pointerlockchange', lockChange);
+    return () => { window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('mousemove', pointerMove); window.removeEventListener('blur', clearInputs); document.removeEventListener('visibilitychange', visibilityChange); document.removeEventListener('pointerlockchange', lockChange); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modal, nearby]);
+
+  useEffect(() => {
+    if (modal) {
+      keysRef.current = {};
+      joystickRef.current = { x: 0, y: 0, pointerId: -1 };
+      touchLookRef.current = null;
+      setJoystickOffset({ x: 0, y: 0 });
+      setSprintHeld(false);
+    }
+  }, [modal]);
 
   const startExperience = () => {
     const camera = cameraRef.current;
     if (camera) introTransitionRef.current = { elapsed: 0, from: new THREE.Vector3(0, 4.8, 16.5) };
-    if (canvasRef.current?.requestPointerLock) void canvasRef.current.requestPointerLock();
+    if (window.matchMedia('(pointer: fine)').matches && canvasRef.current?.requestPointerLock) void canvasRef.current.requestPointerLock();
     ImmersiveAudio.start(); ImmersiveAudio.playVoice('/audio/moralis-welcome.wav');
     setIntroPlaying(false);
     setSubtitle('MORALIS: Please proceed to the illuminated terminal. We will begin when you are ready.');
@@ -503,29 +553,116 @@ export default function GameWorld({ game, onDecision, onInspect, onAskCharacter,
   const askDocument = () => { if (activeDocument) { onInspect(activeDocument); setModal(null); setSubtitle(`ARCHIVE: ${activeDocument.title} added to the local investigation record.`); ImmersiveAudio.confirm(); } else { setInteractionMessage('No additional evidence remains in this location.'); setModal(null); } };
 
   const pauseGame = () => { if (document.pointerLockElement) document.exitPointerLock(); setModal('pause'); };
-  const handleTouchDown = (event: ReactPointerEvent<HTMLCanvasElement>) => { if (event.pointerType !== 'touch') return; touchLookRef.current = { x: event.clientX, y: event.clientY, id: event.pointerId }; event.currentTarget.setPointerCapture(event.pointerId); };
-  const handleTouchMove = (event: ReactPointerEvent<HTMLCanvasElement>) => { const touch = touchLookRef.current; if (event.pointerType !== 'touch' || !touch || touch.id !== event.pointerId || modalRef.current) return; const dx = event.clientX - touch.x; const dy = event.clientY - touch.y; playerRef.current.yaw -= dx * 0.004; playerRef.current.pitch = THREE.MathUtils.clamp(playerRef.current.pitch - dy * 0.003, -1.18, 1.18); touch.x = event.clientX; touch.y = event.clientY; };
-  const handleTouchUp = (event: ReactPointerEvent<HTMLCanvasElement>) => { if (touchLookRef.current?.id === event.pointerId) touchLookRef.current = null; };
+  const handleLookDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' || modalRef.current || introPlaying) return;
+    event.preventDefault();
+    touchLookRef.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const handleLookMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const touch = touchLookRef.current;
+    if (!touch || touch.id !== event.pointerId || modalRef.current) return;
+    event.preventDefault();
+    const dx = event.clientX - touch.x;
+    const dy = event.clientY - touch.y;
+    playerRef.current.yaw -= dx * 0.0048;
+    playerRef.current.pitch = THREE.MathUtils.clamp(playerRef.current.pitch - dy * 0.0038, -1.18, 1.18);
+    touch.x = event.clientX;
+    touch.y = event.clientY;
+  };
+  const handleLookUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (touchLookRef.current?.id === event.pointerId) touchLookRef.current = null;
+  };
+  const handleJoystickDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    joystickRef.current.pointerId = event.pointerId;
+    updateJoystick(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect());
+  };
+  const updateJoystick = (clientX: number, clientY: number, rect: DOMRect) => {
+    const radius = Math.min(rect.width, rect.height) * 0.34;
+    const dx = clientX - (rect.left + rect.width / 2);
+    const dy = clientY - (rect.top + rect.height / 2);
+    const length = Math.hypot(dx, dy);
+    const scale = length > radius ? radius / length : 1;
+    const x = dx * scale / radius;
+    const y = dy * scale / radius;
+    joystickRef.current.x = x;
+    joystickRef.current.y = y;
+    setJoystickOffset({ x: dx * scale, y: dy * scale });
+  };
+  const handleJoystickMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (joystickRef.current.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    updateJoystick(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect());
+  };
+  const resetJoystick = (event?: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event && joystickRef.current.pointerId !== event.pointerId) return;
+    joystickRef.current = { x: 0, y: 0, pointerId: -1 };
+    setJoystickOffset({ x: 0, y: 0 });
+  };
+  const holdSprint = (event: ReactPointerEvent<HTMLButtonElement>, active: boolean) => {
+    event.preventDefault();
+    setSprintHeld(active);
+    keysRef.current.ShiftLeft = active;
+    if (active) event.currentTarget.setPointerCapture(event.pointerId);
+  };
   const holdMoveKey = (code: string, active: boolean) => { keysRef.current[code] = active; };
   const relayCount = relays.filter(Boolean).length;
 
   return <main className="immersive-game" aria-label="The Morality Machine 3D game">
-    <canvas ref={canvasRef} className="world-canvas" onClick={() => { if (!modal && !introPlaying && !pointerLockedRef.current && window.matchMedia('(pointer: fine)').matches) void canvasRef.current?.requestPointerLock(); }} onPointerDown={handleTouchDown} onPointerMove={handleTouchMove} onPointerUp={handleTouchUp} onPointerCancel={handleTouchUp} />
+    <canvas ref={canvasRef} className="world-canvas" onClick={() => { if (!modal && !introPlaying && !pointerLockedRef.current && window.matchMedia('(pointer: fine)').matches) void canvasRef.current?.requestPointerLock(); }} />
     <div className="world-vignette" />
     <div className="world-grain" />
-    <div className="world-top-hud"><div className="world-brand"><span className="brand-dot" /> <b>THE MORALITY MACHINE</b><small>IMMERSIVE SIMULATION / 2089</small></div><div className="world-chapter"><span>CHAPTER {chapterNumber} / 06</span><b>{chapter.title}</b></div><div className="world-hud-actions"><span className="world-fps">{fps} FPS</span><button onClick={onOpenArchive} title="Evidence archive"><BookOpen size={16} /></button><button onClick={() => setMuted((value) => { const next = !value; ImmersiveAudio.setMuted(next); return next; })} title="Toggle sound">{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button><button onClick={pauseGame} title="Pause"><Pause size={16} /></button></div></div>
-    <div className="world-objective"><span className="objective-mark"><ScanEye size={14} /></span><div><small>CURRENT OBJECTIVE</small><strong>{chapter.id === 6 ? 'Reach the central MORALIS core' : chapter.id === 1 ? 'Review the ward and authorize one life-support allocation' : chapter.id === 2 ? 'Inspect surveillance systems and set the security policy' : 'Explore the facility and access the illuminated terminal'}</strong></div></div>
-    <div className="world-reticle"><i /><i /><i /><i /></div>
-    {nearby && !modal && !introPlaying && <div className="world-interact-prompt"><kbd>E</kbd><span>INTERACT</span><b>{nearby.label}</b></div>}
-    {showSubtitle && subtitle && <div className="world-subtitle"><span>MORALIS</span><p>{subtitle.replace(/^MORALIS: /, '')}</p></div>}
-    {interactionMessage && <div className="world-toast" onAnimationEnd={() => setInteractionMessage('')}>{interactionMessage}</div>}
-    <div className="world-bottom-hud"><div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>MOVE</span></div><div><kbd>MOUSE</kbd><span>LOOK</span></div><div><kbd>E</kbd><span>INTERACT</span></div><div><kbd>SHIFT</kbd><span>RUN</span></div><div><kbd>ESC</kbd><span>PAUSE</span></div></div>
-    {!locked && !introPlaying && !modal && <button className="world-capture-hint" onClick={() => void canvasRef.current?.requestPointerLock()}><ScanEye size={14} /> CLICK GAME VIEW TO CAPTURE MOUSE</button>}
-    <div className="world-system-readout"><span>SYS / MORALIS LINK</span><b>STABLE</b><i /></div><button className="world-touch-interact" onClick={() => nearby && handleInteract(nearby)} disabled={!nearby}>INTERACT</button>
+    <motion.header className="play-hud-top" initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .55, ease: 'easeOut' }}>
+      <div className="play-brand"><span className="play-brand-signal" /><div><b>THE MORALITY MACHINE</b><small>ETHICAL FUTURE INITIATIVE <i>/</i> 2089</small></div></div>
+      <div className="play-chapter-progress">
+        <div className="play-chapter-meta"><span>CHAPTER {chapterNumber} <i>/</i> 07</span><b>{chapter.title}</b></div>
+        <div className="play-progress-row"><div className="play-progress-track"><span style={{ width: `${chapterProgressValue}%` }} /></div><small>{String(sceneStep).padStart(2, '0')} / {String(chapter.scenes.length).padStart(2, '0')}</small></div>
+      </div>
+      <div className="play-hud-tools">
+        <span className="play-fps"><i />{fps} FPS</span>
+        <button onClick={onOpenArchive} title="Evidence archive" aria-label="Open evidence archive"><BookOpen size={16} /><span>ARCHIVE</span></button>
+        <button onClick={() => setMuted((value) => { const next = !value; ImmersiveAudio.setMuted(next); return next; })} title="Toggle sound" aria-label="Toggle sound">{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button>
+        <button onClick={pauseGame} title="Pause" aria-label="Pause game"><Pause size={16} /></button>
+      </div>
+    </motion.header>
+    <motion.section className="play-objective" key={`${chapter.id}-${sceneData?.id ?? 'complete'}`} initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: .42, ease: 'easeOut' }}>
+      <div className="play-objective-icon"><ScanEye size={17} /></div>
+      <div className="play-objective-copy"><span>ACTIVE OBJECTIVE <i /> {sceneData?.location ?? chapter.subtitle}</span><strong>{objectiveTitle}</strong><small>{chapter.briefing}</small></div>
+      <div className="play-objective-progress"><b>{String(overallProgress).padStart(2, '0')}%</b><span>RUN</span></div>
+    </motion.section>
+    <div className={`world-reticle ${nearby && !modal ? 'active' : ''}`}><i /><i /><i /><i /></div>
+    <AnimatePresence mode="wait">
+      {nearby && !modal && !introPlaying && <motion.div className="play-interact-prompt" key={nearby.id} initial={{ opacity: 0, y: 9, scale: .96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 5, scale: .97 }} transition={{ duration: .18 }}><span className="play-interact-key">{coarsePointer ? 'TAP' : 'E'}</span><span><small>INTERACTION AVAILABLE</small><b>{nearby.label}</b></span><ChevronRight size={17} /></motion.div>}
+    </AnimatePresence>
+    {showSubtitle && subtitle && <motion.div className="play-subtitle" key={subtitle} initial={{ opacity: 0, y: 9 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .32 }}><span className="play-subtitle-speaker"><AudioLines size={13} /> MORALIS</span><p>{subtitle.replace(/^MORALIS: /, '')}</p></motion.div>}
+    {interactionMessage && <motion.div className="play-toast" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} onAnimationEnd={() => setInteractionMessage('')}>{interactionMessage}</motion.div>}
+    <div className="play-bottom-hint"><span><kbd>W A S D</kbd> MOVE</span><span><kbd>MOUSE</kbd> LOOK</span><span><kbd>E</kbd> INTERACT</span><span><kbd>SHIFT</kbd> RUN</span><span><kbd>ESC</kbd> PAUSE</span></div>
+    <div className="play-system-status"><span className="play-status-pulse" /><span>MORALIS LINK</span><b>CONNECTED</b></div>
+    {coarsePointer && !introPlaying && !modal && <>
+      <div className="world-touch-look" aria-label="Drag here to look around" onPointerDown={handleLookDown} onPointerMove={handleLookMove} onPointerUp={handleLookUp} onPointerCancel={handleLookUp} onLostPointerCapture={handleLookUp} />
+      <div className="world-touch-controls" aria-label="Touch game controls">
+        <button className="world-joystick" type="button" aria-label="Move: drag joystick" onPointerDown={handleJoystickDown} onPointerMove={handleJoystickMove} onPointerUp={resetJoystick} onPointerCancel={resetJoystick} onLostPointerCapture={resetJoystick}>
+          <span className="joystick-ring"><i className="joystick-knob" style={{ transform: `translate(${joystickOffset.x}px, ${joystickOffset.y}px)` }} /></span>
+        </button>
+        <div className="world-touch-actions">
+          <AnimatePresence>
+            {nearby && <motion.div className="mobile-nearby-target" initial={{ opacity: 0, y: 8, scale: .94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 6, scale: .96 }}><small>IN RANGE</small><b>{nearby.label}</b></motion.div>}
+          </AnimatePresence>
+          <div className="mobile-action-buttons">
+            <button className={`world-sprint-button ${sprintHeld ? 'active' : ''}`} type="button" aria-label="Hold to sprint" onPointerDown={(event) => holdSprint(event, true)} onPointerUp={(event) => holdSprint(event, false)} onPointerCancel={(event) => holdSprint(event, false)} onLostPointerCapture={() => { setSprintHeld(false); keysRef.current.ShiftLeft = false; }}><Zap size={15} /><small>RUN</small></button>
+            <button className={`world-touch-interact ${nearby ? 'ready' : ''}`} type="button" onClick={() => nearby && handleInteract(nearby)} disabled={!nearby} aria-label={nearby ? `Interact with ${nearby.label}` : 'No interaction nearby'}><span>{nearby ? <ScanEye size={22} /> : <span className="interact-dot" />}</span><small>{nearby ? 'ACTION' : 'WAIT'}</small></button>
+          </div>
+        </div>
+      </div>
+      <div className="world-touch-hint">LEFT: MOVE <span>•</span> RIGHT: LOOK <span>•</span> E: INTERACT</div>
+    </>} 
+    {!coarsePointer && !locked && !introPlaying && !modal && <button className="world-capture-hint" onClick={() => void canvasRef.current?.requestPointerLock()}><ScanEye size={14} /> CLICK GAME VIEW TO CAPTURE MOUSE</button>}
 
     <AnimatePresence>
-      {introPlaying && <motion.div className="world-cinematic-intro" initial={{ opacity: 1 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 1 }}><div className="cinematic-topline"><span>ETHICAL FUTURE INITIATIVE</span><span>SECURE TRANSMISSION / 2089</span></div><div className="cinematic-copy"><span className="cinematic-overline">AN EXPERIMENT IN HUMAN JUDGMENT</span><h1>THE MORALITY<br /><em>MACHINE</em></h1><p>One administrator. One hundred thousand lives.<br />No correct answers have been recorded.</p><div className="cinematic-rule" /><small>MORALIS // INITIALIZING THE ENVIRONMENT</small></div><button className="cinematic-start" onClick={startExperience}><Play size={15} fill="currentColor" /> ENTER THE EXPERIMENT</button><div className="cinematic-bottom"><span>FIRST-PERSON INTERACTIVE EXPERIENCE</span><span>WASD / MOUSE / E</span></div></motion.div>}
-      {modal === 'decision' && <WorldModal title="Authorization required" eyebrow="LIVE DECISION / MORALIS" icon={<Zap size={16} />} onClose={() => setModal(null)}><p className="world-modal-lead">{sceneData?.prompt}</p>{sceneData?.question && <p className="world-modal-note">{sceneData.question}</p>}<div className="world-option-list">{sceneData?.options.map((option, index) => <button key={option.id} onClick={() => commitDecision(option)}><span>0{index + 1}</span><div><b>{option.label}</b><small>{option.detail}</small></div><ChevronRight size={16} /></button>)}</div><div className="world-modal-foot">THE CONSEQUENCES OF THIS AUTHORIZATION MAY BE DELAYED.</div></WorldModal>}
+      {introPlaying && <motion.div className="world-cinematic-intro" initial={{ opacity: 1 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 1 }}><div className="cinematic-topline"><span>ETHICAL FUTURE INITIATIVE</span><span>SECURE TRANSMISSION / 2089</span></div><div className="cinematic-copy"><span className="cinematic-overline">AN EXPERIMENT IN HUMAN JUDGMENT</span><h1>THE MORALITY<br /><em>MACHINE</em></h1><p>One administrator. One hundred thousand lives.<br />No correct answers have been recorded.</p><div className="cinematic-rule" /><small>MORALIS // INITIALIZING THE ENVIRONMENT</small></div><button className="cinematic-start" onClick={startExperience}><Play size={15} fill="currentColor" /> ENTER THE EXPERIMENT</button><div className="cinematic-bottom"><span>FIRST-PERSON INTERACTIVE EXPERIENCE</span><span>{coarsePointer ? 'LEFT STICK / DRAG RIGHT / INTERACT' : 'WASD / MOUSE / E'}</span></div></motion.div>}
+      {modal === 'decision' && <WorldModal title="Authorization required" eyebrow="LIVE DECISION / MORALIS" icon={<Zap size={16} />} onClose={() => setModal(null)}><p className="world-modal-lead">{sceneData?.prompt}</p>{sceneData?.question && <p className="world-modal-note">{sceneData.question}</p>}<div className="decision-section-label"><span>CHOOSE YOUR RESPONSE</span><small>{sceneData?.options.length ?? 0} AVAILABLE PATHS</small></div><div className="world-option-list">{sceneData?.options.map((option, index) => <motion.button key={option.id} type="button" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * .055, duration: .28 }} whileHover={{ x: 4, borderColor: 'rgba(142,237,213,.6)' }} whileTap={{ scale: .985 }} onClick={() => commitDecision(option)}><span className="decision-index">0{index + 1}</span><div><b>{option.label}</b><small>{option.detail}</small></div><span className="decision-arrow"><ChevronRight size={17} /></span></motion.button>)}</div><div className="world-modal-foot"><span className="foot-pulse" /> YOUR AUTHORIZATION WILL BE RECORDED. CONSEQUENCES MAY ARRIVE LATER.</div></WorldModal>}
       {modal === 'evidence' && <WorldModal title={activeDocument?.title ?? 'Evidence station'} eyebrow="INVESTIGATION / RESTRICTED RECORD" icon={<FileSearch size={16} />} onClose={() => setModal(null)}><p className="world-modal-lead">{activeDocument?.excerpt ?? selectedObject?.description}</p><div className="world-document-preview"><span>CLASSIFICATION / {activeDocument?.classification ?? 'INTERNAL'}</span><p>{activeDocument?.fullText ?? 'The evidence terminal has no additional readable records.'}</p></div><button className="world-modal-primary" onClick={askDocument}>ADD RECORD TO INVESTIGATION <ChevronRight size={15} /></button></WorldModal>}
       {modal === 'character' && <WorldModal title={character?.name ?? 'Personnel contact'} eyebrow="PERSONNEL / PRIVATE STATEMENT" icon={<CircleHelp size={16} />} onClose={() => setModal(null)}><p className="world-modal-lead">{selectedObject?.description}</p><div className="world-dialogue-card"><span>{character?.role ?? 'WITNESS'}</span><p>“{sceneData?.dialogue ?? 'I do not know what the system has told you. I only know what I saw.'}”</p><small>STATEMENT STATUS / {game.characterKnowledge[sceneData?.speaker ?? 'aria']?.length ? 'PREVIOUSLY CONTACTED' : 'FIRST CONTACT'}</small></div><button className="world-modal-primary" onClick={() => { setModal(null); setSubtitle(`${character?.name ?? 'Witness'}: I have said what I can. The rest is in the records.`); }}>END CONVERSATION <ChevronRight size={15} /></button></WorldModal>}
       {modal === 'puzzle' && <WorldModal title="Emergency power routing" eyebrow="ENVIRONMENTAL PUZZLE / MANUAL OVERRIDE" icon={<Zap size={16} />} onClose={() => setModal(null)}><p className="world-modal-lead">Restore the three auxiliary relays. The order is not important. Each relay changes the facility's power state.</p><div className="relay-grid">{relays.map((active, index) => <button className={active ? 'active' : ''} key={index} onClick={() => setRelays((current) => current.map((value, i) => i === index ? !value : value))}><span>RELAY 0{index + 1}</span><b>{active ? 'ONLINE' : 'OFFLINE'}</b><i /></button>)}</div><div className="relay-result">{relayCount === 3 ? 'AUXILIARY POWER RESTORED' : `${relayCount} / 3 RELAYS ONLINE`}</div><p className="world-modal-note">This is an optional environmental interaction. It does not change the moral decision engine.</p></WorldModal>}
@@ -536,5 +673,10 @@ export default function GameWorld({ game, onDecision, onInspect, onAskCharacter,
 }
 
 function WorldModal({ title, eyebrow, icon, children, onClose }: { title: string; eyebrow: string; icon: ReactNode; children: ReactNode; onClose: () => void }) {
-  return <motion.div className="world-modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}><motion.section className="world-modal" initial={{ opacity: 0, y: 18, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12, scale: 0.99 }} transition={{ duration: 0.22 }}><div className="world-modal-head"><span className="world-modal-icon">{icon}</span><div><small>{eyebrow}</small><h2>{title}</h2></div><button onClick={onClose} aria-label="Close"><X size={17} /></button></div>{children}</motion.section></motion.div>;
+  return <motion.div className="world-modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: .2 }}>
+    <motion.section className="world-modal" role="dialog" aria-modal="true" aria-label={title} initial={{ opacity: 0, y: 24, scale: .975, filter: 'blur(8px)' }} animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }} exit={{ opacity: 0, y: 14, scale: .985, filter: 'blur(5px)' }} transition={{ type: 'spring', stiffness: 260, damping: 27 }}>
+      <div className="world-modal-head"><span className="world-modal-icon">{icon}</span><div><small>{eyebrow}</small><h2>{title}</h2></div><button type="button" onClick={onClose} aria-label="Close"><X size={17} /></button></div>
+      {children}
+    </motion.section>
+  </motion.div>;
 }

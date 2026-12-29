@@ -33,3 +33,11 @@ This manifest distinguishes included assets from production assets that still ne
 | Ending-specific pre-rendered cinematics | WebM / MP4 | Pending; ending variants currently change the real-time environment composition |
 
 All current static audio files are below Cloudflare Pages' per-file asset limit. Keep future individual static assets below 25 MiB or redesign the asset delivery plan before adding them.
+
+## Responsive gameplay controls update
+
+- `src/game/world/GameWorld.tsx` — left analog touch joystick, independent right-side look surface, hold-to-sprint button, contextual interact button, pointer capture, and input cancellation on pause/backgrounding.
+- `src/styles/global.css` — responsive portrait/landscape HUD, touch hit areas, safe-area padding, scroll suppression while playing, modal sizing and touch-device performance layout.
+- `index.html` — `viewport-fit=cover` to support notched mobile devices.
+
+These are code-based controls and layout changes; no new 3D or audio assets were added in this pass. Physical device QA remains required.

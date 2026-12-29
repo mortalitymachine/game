@@ -17,7 +17,12 @@
 - [x] Three.js WebGL renderer integrated into the React application
 - [x] First-person camera with pointer-lock mouse look
 - [x] WASD movement, sprint, camera head-bob and basic prop collision
-- [x] Coarse-pointer virtual movement pad and touch-drag look
+- [x] Mobile analog movement joystick with pointer capture and dead-zone/clamped travel
+- [x] Dedicated right-side touch look zone supporting simultaneous two-finger movement and camera control
+- [x] Mobile hold-to-sprint and contextual interact controls
+- [x] Touch input cleanup on pause, browser backgrounding and focus loss
+- [x] Mobile-safe viewport sizing, orientation resize handling, safe-area insets and touch modal sizing
+- [x] Lower default rendering cost on coarse-pointer devices (anti-aliasing/shadow/pixel-ratio adjustments)
 - [x] Seven chapter-specific procedural environment compositions
 - [x] Procedural props, terminal screens, lighting, fog, emissive materials and ambient scene styling
 - [x] Interactable decision terminal wired to the existing decision engine
@@ -41,10 +46,11 @@
 
 ## Validation status
 
-- Syntax transpilation passed for the modified React/TypeScript files.
+- TypeScript/TSX syntax transpilation passed for all 14 application source files.
+- PostCSS parsing passed for the complete stylesheet, including the responsive touch-control rules.
 - The new world component was checked with temporary declaration stubs for its external React/Three.js APIs; this is not a substitute for a real dependency-backed TypeScript build.
-- `npm install` was attempted but the package registry timed out in this environment. Dependencies, including Three.js, have been added to `package.json` but are not installed here.
-- Full `npm run test`, `npm run build`, WebGL browser tests, pointer-lock behavior, mobile touch testing and Cloudflare Pages deployment remain unverified.
+- `npm install` was attempted but the package registry timed out in this environment. Dependencies, including Three.js, are declared in `package.json` but are not installed here.
+- Full `npm run test`, `npm run build`, live WebGL browser tests, physical iOS/Android device testing and Cloudflare Pages deployment remain unverified. Static TypeScript/TSX syntax transpilation passes for the updated game component.
 
 ## Next production milestones
 
@@ -55,3 +61,21 @@
 5. Produce local WebM/MP4 cinematics and integrate them into the cinematic player.
 6. Add full collision/interaction polish, puzzle validation and end-to-end tests across all narrative paths.
 7. Profile on representative desktop and mobile hardware before production deployment.
+
+## PLAYING UI / FEEL UPDATE (2026-12-29)
+
+### Implemented in this revision
+- Replaced the previous in-game HUD with a layered cinematic HUD: experiment branding, chapter progress, run progress, contextual objective card, interaction prompt, subtitles, and restrained system status.
+- Added animated entry/exit transitions for objective changes, nearby interaction prompts, subtitle changes, and mobile interaction availability.
+- Reworked decision overlays into responsive glass-style panels with staggered option-card entrances and clearer action hierarchy.
+- Improved mobile action controls with a contextual nearby-target label and a more prominent, state-aware interaction button.
+- Added an active reticle state when an interactable is in focus.
+- Added eased player acceleration/deceleration and damped camera position to make movement feel less abrupt.
+- Fixed the chapter intro camera transition so its interpolated position is no longer overwritten in the same animation frame.
+- Prevented movement keyboard shortcuts from stealing input while the player is interacting with form controls or a modal.
+
+### Validation
+- TypeScript/TSX syntax transpilation: passed for `src/game/world/GameWorld.tsx`.
+- CSS delimiter balance: passed.
+- Full dependency installation and production build: not completed because the npm registry install timed out in this environment. Run `npm install` and `npm run build` before deploying.
+- Physical-device QA: not performed in this environment; test phone portrait/landscape and desktop pointer-lock behavior before production release.
