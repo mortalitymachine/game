@@ -1,11 +1,26 @@
 # THE MORALITY MACHINE
 
-A browser-based psychological thriller built as a static React application for direct deployment on Cloudflare Pages.
+A browser-based psychological thriller with a narrative decision engine and an immersive first-person 3D game layer. It is designed as a static client-side application for direct deployment on Cloudflare Pages.
+
+## Current experience
+
+- First-person WebGL exploration powered by Three.js.
+- WASD movement, mouse look, sprint and contextual interaction.
+- Seven chapter-specific procedural environment layouts.
+- Interactive decision terminals connected to the existing moral-choice engine.
+- Evidence stations, recurring character interactions and a small environmental relay puzzle.
+- Chapter transitions and ending-specific real-time environment changes.
+- Local synthetic voice clips, synthesized ambient audio, footsteps and interface tones.
+- Subtitles, pause menu and LOW / MEDIUM / HIGH graphics presets.
+- Original narrative system with 21 decision scenes, delayed consequences, character memory, evidence and 12 ending classifications.
+
+The current 3D scenes are a playable vertical slice built from procedural geometry and materials. They are not finished AAA art assets. Human models are low-poly stand-ins, included voices are synthetic placeholders and pre-rendered video cutscenes are still pending. See `ASSET_MANIFEST.md` and `DEVELOPMENT_STATUS.md` for the exact asset status.
 
 ## Requirements
 
 - Node.js 20.19+ or 22.12+
 - npm
+- A modern browser with WebGL support
 
 ## Install
 
@@ -20,6 +35,20 @@ npm run dev
 ```
 
 Vite prints the local development URL, normally `http://localhost:5173`.
+
+## Controls
+
+### Desktop
+
+- `W`, `A`, `S`, `D` — move
+- Mouse — look around (click the game view to capture the pointer)
+- `E` — interact with the highlighted object
+- `Shift` — run
+- `Esc` — pause / release mouse capture
+
+### Mobile / touch
+
+Use the on-screen movement pad. Drag across the 3D view to look around, then tap **INTERACT** when an object is highlighted.
 
 ## Production build
 
@@ -58,30 +87,20 @@ Cloudflare Pages automatically serves the SPA entry point for routes that do not
 
 ## Save data
 
-The current experiment, decision history, character relationships, discovered documents, delayed events, run summaries and unlocked endings are stored locally in the browser using IndexedDB, with a LocalStorage fallback. A small service worker caches the static app shell and same-origin assets after the first visit so the game can reopen offline after it has been loaded once. Settings are stored locally as well.
+The current experiment, decision history, character relationships, discovered documents, delayed events, run summaries and unlocked endings are stored locally in the browser using IndexedDB, with a LocalStorage fallback. Save data does not synchronize across browsers or devices. Use the Morality Archive export and import controls to move a backup manually. Clearing browser data can remove local progress.
 
-Save data does not synchronize across browsers or devices. Use the Morality Archive export and import controls to move a backup manually. Clearing browser data can remove local progress.
+## Asset budgets
 
-## Game structure
-
-- Seven chapters
-- Twenty-one decision scenes
-- Three choices per scene
-- Eight recurring characters
-- Ten hidden psychological dimensions
-- Delayed consequence scheduler
-- Contextual character relationships
-- Evidence and investigation records
-- Twelve ending classifications
-- Persistent local experiment archive
+Cloudflare Pages has a 25 MiB per-file limit for static assets. All current bundled voice WAVs are below that limit. Compress future audio/video/3D assets and load chapter assets on demand. The current procedural environment geometry is created at runtime and does not require large external scene downloads.
 
 ## Developer tools
 
-Press `Ctrl + Shift + D` during an active experiment to toggle the local developer telemetry panel. It displays hidden attributes, world indicators, flags and pending consequences. This shortcut is intended for development and testing, not normal play.
+Press `Ctrl + Shift + D` during the narrative console to toggle the local developer telemetry panel. It displays hidden attributes, world indicators, flags and pending consequences.
 
 ## Troubleshooting
 
-- If an existing browser save cannot be restored after an application update, export it from the older build before deploying the update. The current schema version is `1`.
+- If pointer lock is unavailable, click the 3D canvas or use the touch controls.
+- If the 3D canvas is blank, enable browser hardware acceleration and confirm WebGL is available.
+- If no sound plays, click **ENTER THE EXPERIMENT** first; browsers restrict audio before a user gesture.
 - If browser privacy settings block IndexedDB, the game falls back to LocalStorage.
-- If no sound plays, interact with the page first and check the sound setting. Browsers restrict audio before user interaction.
 - If a Pages deployment shows a blank page, confirm the output directory is `dist` and inspect the browser console for failed asset requests.

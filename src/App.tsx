@@ -14,8 +14,9 @@ import { chapterProgress, currentChapter, currentScene, dominantPattern } from '
 import { playInterfaceTone, setAmbientEnabled, setAmbientVolume } from './game/audio/audioManager';
 import { useGameStore } from './game/state/gameStore';
 import type { DecisionOption, IntelDocument, Scene, Settings } from './game/types/game';
+import GameWorld from './game/world/GameWorld';
 
- type View = 'home' | 'game' | 'archive' | 'endings' | 'settings';
+ type View = 'home' | 'game' | 'world' | 'archive' | 'endings' | 'settings';
 
 function App() {
   const { game, runs, unlockedEndingIds, settings, hydrated, initialize, newGame, makeDecision, inspectIntel, askCharacter, updateSettings, restartCurrent, resetAll, exportBackup, importBackup } = useGameStore();
@@ -44,10 +45,10 @@ function App() {
     sound('confirm');
     newGame();
     setSelectedOption(null);
-    setView('game');
+    setView('world');
   };
 
-  const handleContinue = () => { sound(); setView(game?.completed ? 'archive' : 'game'); };
+  const handleContinue = () => { sound(); setView(game?.completed ? 'archive' : 'world'); };
 
   const handleCommit = () => {
     if (!game || !selectedOption) return;
@@ -82,14 +83,15 @@ function App() {
   if (!hydrated) return <LoadingScreen />;
 
   return (
-    <div className={`app-shell ${settings.highContrast ? 'high-contrast' : ''} ${settings.textScale === 'large' ? 'large-text' : ''} ${settings.reducedMotion ? 'reduced-motion' : ''}`}>
+    <div className={`app-shell ${view === 'world' ? 'immersive-shell' : ''} ${settings.highContrast ? 'high-contrast' : ''} ${settings.textScale === 'large' ? 'large-text' : ''} ${settings.reducedMotion ? 'reduced-motion' : ''}`}>
       <div className="ambient ambient-one" />
       <div className="ambient ambient-two" />
       <div className="noise-layer" />
-      <Header view={view} onNavigate={(next) => { sound(); setView(next); setMobileNav(false); }} onMenu={() => setMobileNav((open) => !open)} />
+      {view !== 'world' && <Header view={view} onNavigate={(next) => { sound(); setView(next); setMobileNav(false); }} onMenu={() => setMobileNav((open) => !open)} />}
       <AnimatePresence mode="wait">
         {view === 'home' && <HomeScreen key="home" game={game} runs={runs} onNew={handleNewGame} onContinue={handleContinue} onNavigate={setView} />}
         {view === 'game' && <GameScreen key="game" game={game} settings={settings} debugMode={debugMode} onChoose={(option) => { sound(); setSelectedOption(option); }} onInspect={(doc) => { sound(); setSelectedDocument(doc); }} onAskCharacter={askCharacter} onNavigate={setView} onNew={handleNewGame} />}
+        {view === 'world' && game && <GameWorld key="world" game={game} onDecision={makeDecision} onInspect={inspectIntel} onAskCharacter={askCharacter} onExit={() => setView('game')} onOpenArchive={() => setView('archive')} />}
         {view === 'archive' && <ArchiveScreen key="archive" game={game} runs={runs} onNavigate={setView} onExport={handleExport} onImport={() => importRef.current?.click()} />}
         {view === 'endings' && <EndingsScreen key="endings" unlocked={unlockedEndingIds} onNavigate={setView} />}
         {view === 'settings' && <SettingsScreen key="settings" settings={settings} onChange={updateSettings} onAmbientChange={(enabled, volume) => setAmbientEnabled(enabled, volume)} onAmbientVolume={setAmbientVolume} onReset={() => setShowReset(true)} onRestart={() => setShowRestart(true)} />}
@@ -103,7 +105,7 @@ function App() {
         {showRestart && <ConfirmModal title="Restart this experiment?" body="Your current decisions will be discarded. Completed experiments in the archive will remain." confirm="Restart experiment" danger onCancel={() => setShowRestart(false)} onConfirm={() => { restartCurrent(); setShowRestart(false); setView('game'); }} />}
       </AnimatePresence>
       {debugMode && game && <DebugPanel game={game} onClose={() => setDebugMode(false)} />}
-      <Footer />
+      {view !== 'world' && <Footer />}
     </div>
   );
 }
@@ -144,8 +146,8 @@ function HomeScreen({ game, runs, onNew, onContinue, onNavigate }: { game: Retur
           <div className="hero-rule" />
           <p className="hero-description">You have been appointed administrator of an experimental society. Your decisions will shape the future of 100,000 lives. The system is ready to observe.</p>
           <div className="hero-actions">
-            {hasSave ? <button className="button-primary" onClick={onContinue}><Play size={15} fill="currentColor" /> CONTINUE EXPERIMENT <ArrowRight size={15} /></button> : <button className="button-primary" onClick={onNew}><span className="button-index">01</span> BEGIN EXPERIMENT <ArrowRight size={15} /></button>}
-            <button className="button-quiet" onClick={() => onNavigate('archive')}><Archive size={15} /> MORALITY ARCHIVE</button>
+            {hasSave ? <button className="button-primary" onClick={onContinue}><Play size={15} fill="currentColor" /> CONTINUE EXPERIMENT <ArrowRight size={15} /></button> : <button className="button-primary" onClick={onNew}><span className="button-index">01</span> ENTER 3D EXPERIMENT <ArrowRight size={15} /></button>}
+            <button className="button-quiet" onClick={() => onNavigate('game')}><Terminal size={15} /> ADMINISTRATIVE CONSOLE</button><button className="button-quiet" onClick={() => onNavigate('archive')}><Archive size={15} /> MORALITY ARCHIVE</button>
           </div>
           {hasActive && <div className="resume-note"><span className="resume-light" /> ACTIVE RUN DETECTED <span>·</span> {game?.progress ?? 0}/21 DECISIONS RECORDED</div>}
         </div>
@@ -170,7 +172,7 @@ function HomeScreen({ game, runs, onNew, onContinue, onNavigate }: { game: Retur
 function UsersIcon() { return <Fingerprint size={13} />; }
 
 function GameScreen({ game, settings, debugMode, onChoose, onInspect, onAskCharacter, onNavigate, onNew }: { game: ReturnType<typeof useGameStore.getState>['game']; settings: Settings; debugMode: boolean; onChoose: (option: DecisionOption) => void; onInspect: (doc: IntelDocument) => void; onAskCharacter: (characterId: string, sceneId: string) => void; onNavigate: (view: View) => void; onNew: () => void }) {
-  if (!game) return <motion.main className="empty-game page-wrap" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><div className="empty-panel"><Cpu size={30} /><span>NO ACTIVE EXPERIMENT</span><p>Initialize a new experiment to access the administrative interface.</p><button className="button-primary" onClick={onNew}>INITIALIZE <ArrowRight size={15} /></button></div></motion.main>;
+  if (!game) return <motion.main className="empty-game page-wrap" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><div className="empty-panel"><Cpu size={30} /><span>NO ACTIVE EXPERIMENT</span><p>Initialize a new experiment to access the administrative interface.</p><button className="button-primary" onClick={onNew}>ENTER IMMERSIVE EXPERIMENT <ArrowRight size={15} /></button></div></motion.main>;
   if (game.completed && game.currentEndingId) return <EndingScreen game={game} onNavigate={onNavigate} onNew={onNew} />;
   const chapter = currentChapter(game);
   const scene = currentScene(game);
@@ -203,7 +205,7 @@ function GameScreen({ game, settings, debugMode, onChoose, onInspect, onAskChara
         <div className="rail-bottom"><div className="rail-scan"><ScanEye size={14} /><span>OBSERVATION ACTIVE</span></div><div className="rail-data">SESSION MEMORY <b>LOCAL</b></div><div className="rail-data">SYSTEM INTEGRITY <b>96.8%</b></div></div>
       </aside>
       <section className="narrative-column">
-        <div className="game-topline"><div><span className="eyebrow">CHAPTER {String(chapter.id).padStart(2, '0')} <i>/</i> 06</span><h2>{chapter.title}</h2><p>{chapter.subtitle}</p></div><div className="scene-index"><span>DECISION</span><strong>{String(chapterSceneIndex + 1).padStart(2, '0')}</strong><small>OF 03</small></div></div>
+        <div className="game-topline"><div><span className="eyebrow">CHAPTER {String(chapter.id).padStart(2, '0')} <i>/</i> 06</span><h2>{chapter.title}</h2><p>{chapter.subtitle}</p></div><div className="scene-index"><span>DECISION</span><strong>{String(chapterSceneIndex + 1).padStart(2, '0')}</strong><small>OF 03</small><button className="button-secondary immersive-launch" onClick={() => onNavigate('world')}><ScanEye size={13} /> ENTER 3D WORLD</button></div></div>
         <div className="chapter-progress-bar"><div style={{ width: `${chapterProgress(game)}%` }} /></div>
         <div className="scene-location"><span className="location-marker" /> {scene.location} <span className="location-time">2089 / CYCLE {String(game.progress + 1).padStart(2, '0')}</span></div>
         {chapterSceneIndex === 0 && <div className="chapter-briefing"><span>CHAPTER DIRECTIVE / {String(chapter.id).padStart(2, '0')}</span><p>{chapter.briefing}</p></div>}
