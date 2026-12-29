@@ -46,6 +46,7 @@ class ImmersiveAudioEngine {
 
   ui() { this.tone(520, 0.12, 'sine', 0.12); window.setTimeout(() => this.tone(780, 0.14, 'sine', 0.07), 55); }
   confirm() { this.tone(420, 0.24, 'triangle', 0.18); window.setTimeout(() => this.tone(630, 0.32, 'sine', 0.13), 90); }
+  warning() { this.tone(310, 0.18, 'sawtooth', 0.13); window.setTimeout(() => this.tone(220, 0.28, 'triangle', 0.11), 110); }
   step(running = false) { this.tone(running ? 88 : 62, 0.055, 'triangle', 0.035); }
 
 }

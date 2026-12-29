@@ -120,3 +120,14 @@ npm run preview
 ```
 
 Check the game on desktop with mouse/keyboard and on a real phone in both portrait and landscape. The npm registry was unreachable during the previous build attempt, so this revision's full production build has not been verified here.
+
+## Mind-bending gameplay additions
+
+- Chapter 4 includes a 3D chronology board. The player reconstructs the order of the MORALIS seed, K-09 credential closure and their current consent hash.
+- Solving the chronology reveals timeline inversion evidence. In Chapter 5 this unlocks an in-world anchor that shifts the room into a second, explorable 2064 geometry layer.
+- The earlier layer contains an older assessment setup and Administrator K-09. Approaching and preserving the identity trace adds evidence to the local archive and can unlock the hidden Unclassified ending route.
+- The 2064 state is an actual Three.js scene layer with its own geometry and fog/background transition, not a flat page overlay. It is implemented procedurally and is currently stylized rather than photorealistic.
+
+## Performance behaviour
+
+The render loop measures real elapsed frame time, clamps physics after dropped frames, reduces pixel ratio when performance is below target, limits interaction-proximity checks to 8 Hz, and pauses scene rendering while a modal is open or the page is backgrounded. Mobile devices start at a lower graphics preset. Actual frame rate depends on the phone/browser/GPU and still requires device profiling.

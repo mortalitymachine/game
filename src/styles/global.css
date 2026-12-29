@@ -686,3 +686,29 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--green); out
 .world-reticle { transition: opacity .22s, transform .22s; }
 .world-reticle.active { width: 24px; height: 24px; opacity: 1; filter: drop-shadow(0 0 7px rgba(136,242,211,.55)); }
 .world-reticle.active i { border-color: #b9ffe9; }
+
+
+/* Archive chronology puzzle: tactile sequence cards with an explicit order state. */
+.timeline-records { display: grid; gap: 9px; margin: 18px 0 13px; }
+.timeline-records button { display: grid; grid-template-columns: 42px minmax(0,1fr) 24px; align-items: center; gap: 12px; min-height: 76px; padding: 12px 14px; color: #d9e8e1; text-align: left; border: 1px solid rgba(142,205,187,.16); border-radius: 13px; background: linear-gradient(110deg, rgba(17,41,42,.86), rgba(7,20,25,.9)); transition: border-color .2s, background .2s, transform .2s; }
+.timeline-records button:enabled:active { transform: scale(.99); }
+.timeline-records button:enabled:hover { border-color: rgba(145,232,205,.46); background: rgba(30,72,67,.72); }
+.timeline-records button.active { border-color: rgba(145,232,205,.5); background: rgba(54,111,91,.22); }
+.timeline-records button:disabled { cursor: default; opacity: .88; }
+.timeline-records .timeline-order { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid rgba(140,214,193,.24); border-radius: 10px; color: #9be8cf; background: rgba(94,166,139,.12); font: 700 10px ui-monospace, monospace; }
+.timeline-records button > span:nth-child(2) { display: grid; min-width: 0; gap: 3px; }
+.timeline-records b { color: #eff8f2; font: 700 11px ui-monospace, monospace; letter-spacing: .05em; }
+.timeline-records small { color: #8bc3b1; font: 8px ui-monospace, monospace; letter-spacing: .08em; }
+.timeline-records em { color: #91a9a0; font: normal 11px/1.45 Georgia, serif; }
+@media (max-width: 680px) { .timeline-records { gap: 7px; margin: 13px 0 10px; } .timeline-records button { grid-template-columns: 36px minmax(0,1fr) 18px; min-height: 70px; gap: 9px; padding: 10px; } .timeline-records .timeline-order { width: 32px; height: 32px; } .timeline-records b { font-size: 9px; } .timeline-records small { font-size: 7px; } .timeline-records em { font-size: 10px; } }
+
+
+/* Temporal overlay HUD: communicates that the player has shifted into the 2064 scene layer. */
+.temporal-phase-status { position: absolute; z-index: 9; top: clamp(154px, 21vh, 190px); left: 50%; display: flex; align-items: center; gap: 9px; transform: translateX(-50%); padding: 9px 13px; color: #f0c7d6; border: 1px solid rgba(230,139,169,.42); border-radius: 999px; background: rgba(31,10,20,.76); box-shadow: 0 8px 34px rgba(0,0,0,.28), inset 0 0 18px rgba(184,83,117,.1); backdrop-filter: blur(12px); font: 700 8px ui-monospace, monospace; letter-spacing: .12em; white-space: nowrap; pointer-events: none; }
+.temporal-phase-status > span { width: 6px; height: 6px; border-radius: 50%; background: #ff94b2; box-shadow: 0 0 12px rgba(255,126,166,.85); animation: temporal-pulse 1.8s ease-in-out infinite; }
+.temporal-phase-status b { padding-left: 8px; color: #9e7484; border-left: 1px solid rgba(230,139,169,.26); font-weight: 500; }
+.temporal-shift-active .play-system-status { border-color: rgba(230,139,169,.45); color: #e8b4c6; }
+.temporal-shift-active .play-system-status b { color: #ff9db7; }
+@keyframes temporal-pulse { 0%,100% { opacity: .55; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.18); } }
+@media (max-width: 680px) { .temporal-phase-status { top: calc(132px + env(safe-area-inset-top)); max-width: calc(100% - 28px); padding: 8px 10px; font-size: 7px; gap: 7px; } .temporal-phase-status b { display: none; } }
+@media (prefers-reduced-motion: reduce) { .temporal-phase-status > span { animation: none; } }

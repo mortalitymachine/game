@@ -41,3 +41,16 @@ All current static audio files are below Cloudflare Pages' per-file asset limit.
 - `index.html` — `viewport-fit=cover` to support notched mobile devices.
 
 These are code-based controls and layout changes; no new 3D or audio assets were added in this pass. Physical device QA remains required.
+
+## Mind-bending 3D gameplay additions
+
+| Asset | Location | Type | Chapter | Approx. size | Status |
+|---|---|---|---|---:|---|
+| 2064 memory layer | Runtime in `src/game/world/GameWorld.tsx` | Toggleable Three.js geometry group | 5 | Runtime | Included, procedural |
+| Prior administrator K-09 | Runtime in `src/game/world/GameWorld.tsx` | Procedural 3D figure with contextual interaction | 5 | Runtime | Included, stylized placeholder |
+| Temporal access anchor | Runtime in `src/game/world/GameWorld.tsx` | 3D in-world phase-switch object | 5 | Runtime | Included |
+| Session K-09 date plate | Runtime CanvasTexture in `GameWorld.tsx` | In-world 3D evidence prop | 5 | Runtime | Included |
+| Chronology reconstruction board | Runtime in `src/game/world/GameWorld.tsx` | Interactive 3D puzzle station | 4 | Runtime | Included |
+| Timeline inversion portals | Runtime in `src/game/world/GameWorld.tsx` | Animated Three.js portal rings | 5 | Runtime | Included |
+
+The 2064 overlay is assembled from procedural geometry and a CanvasTexture. It requires no external model/video download. Interacting with K-09 adds a persistent continuity record and opens the hidden ending route when the remaining profile/flag conditions are met.

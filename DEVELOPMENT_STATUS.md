@@ -79,3 +79,33 @@
 - CSS delimiter balance: passed.
 - Full dependency installation and production build: not completed because the npm registry install timed out in this environment. Run `npm install` and `npm run build` before deploying.
 - Physical-device QA: not performed in this environment; test phone portrait/landscape and desktop pointer-lock behavior before production release.
+
+## MIND-BENDING GAMEPLAY / CAUSAL LAYER UPDATE (2026-12-29)
+
+### Implemented in this revision
+- Added a physical temporal anchor in Chapter 5 after the player reconstructs the inverted chronology in Chapter 4.
+- Added a second 3D geometry layer representing the same facility in 2064: an older assessment desk and chair, wireframe room boundaries, an archival date plate and a faceless prior administrator.
+- Added a smooth transition between the present and 2064 using blended scene fog/background and a visible in-world archive overlay indicator.
+- Made the prior administrator an actual world-space character interaction. Approaching the figure and preserving its identity trace adds persistent investigation evidence and the flags required to pursue the hidden Unclassified ending route.
+- Changed the Chapter 5 story reveal: the K-09 image carries the player's current access identity, and the old room layer contradicts the official empty-room record.
+- Added a contextual HUD status label while the player is viewing the 2064 layer; it is responsive and respects reduced-motion preferences.
+- Updated proximity tests to respect parent-group visibility, so interactables nested inside a hidden 3D layer cannot be selected while that layer is inactive.
+- Preserved local save architecture, existing decisions, delayed events, character memories and the twelve ending classifications.
+
+### Performance work in the current 3D vertical slice
+- Uses clamped physics delta after dropped frames while keeping true wall-clock delta for frame-time measurement.
+- Performs proximity checks at 8 Hz rather than every render frame.
+- Reuses temporary vectors in the render loop.
+- Uses batched point particles, cached box geometries/materials and lower-cost mobile render presets.
+- Dynamically reduces renderer pixel ratio when measured frame rate falls below the current device target.
+- Pauses world rendering behind modal dialogs and when the document is backgrounded.
+
+### Validation for this revision
+- TypeScript/TSX syntax transpilation: passed for all application source files.
+- PostCSS stylesheet parsing: passed.
+- Targeted strict TypeScript check of the updated 3D world and its narrative/engine dependencies using temporary external-library declarations: passed. This verifies application-level types but is not a substitute for checking against the real installed React/Three.js declaration packages.
+- Full `npm install`, `npm run test`, `npm run build`, live browser profiling and real Android/iOS device testing remain unverified because dependencies could not be installed in this environment.
+
+### Remaining art/production gap
+- The new 2064 layer, previous-administrator figure and environmental props are procedural Three.js geometry. They are real interactive 3D objects, but they are not photoreal assets or motion-captured character models.
+- Professional character models/rigs, final voice performances and pre-rendered cinematic scenes remain pending.
